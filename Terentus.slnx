@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="Terentus.Core/Terentus.Core.csproj" />
+  <Project Path="Terentus.Data/Terentus.Data.csproj" />
+  <Project Path="Terentus.Dto/Terentus.Dto.csproj" />
+</Solution>
