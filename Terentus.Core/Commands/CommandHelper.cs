@@ -1,4 +1,5 @@
-﻿using Discord.Commands;
+﻿using Discord;
+using Discord.Commands;
 using Discord.Interactions;
 using Discord.WebSocket;
 
@@ -25,6 +26,20 @@ namespace Terentus.Core.Commands
 
                 SocketInteractionContext slash =>
                     slash.Interaction.RespondAsync(message),
+
+                _ => throw new ArgumentException("Unsupported context.")
+            };
+        }
+
+        protected static Task RespondAsync(object context, Embed embed)
+        {
+            return context switch
+            {
+                SocketCommandContext prefix =>
+                    prefix.Channel.SendMessageAsync(embed: embed),
+
+                SocketInteractionContext slash =>
+                    slash.Interaction.RespondAsync(embed: embed),
 
                 _ => throw new ArgumentException("Unsupported context.")
             };

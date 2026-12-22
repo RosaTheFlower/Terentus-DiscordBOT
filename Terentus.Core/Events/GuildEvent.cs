@@ -7,9 +7,9 @@ using Terentus.Dto.Server;
 
 namespace Terentus.Core.Events
 {
-    public class JoinedGuildEvent
+    public class GuildEvent
     {
-        public static async Task ExecuteAsync(SocketGuild guild)
+        public static async Task Joined(SocketGuild guild)
         {
             var server = new ServerJoin
             {
@@ -21,6 +21,17 @@ namespace Terentus.Core.Events
 
             var _service = new ServerService();
             await _service.AddGuildAsync(server);
+        }
+
+        public static async Task Left(SocketGuild guild)
+        {
+            var server = new ServerJoin
+            {
+                ServerId = guild.Id
+            };
+
+            var _service = new ServerService();
+            await _service.LeftGuild(server);
         }
     }
 }

@@ -74,7 +74,10 @@ namespace Terentus.Core
 
                 _client.Ready += () => ErrorHandler.ExecuteAsync(RegisterCommandsAsync);
                 _client.InteractionCreated += interaction => ErrorHandler.ExecuteAsync(() => HandleInteractionAsync(interaction));
-                _client.JoinedGuild += guild => ErrorHandler.ExecuteAsync(() => JoinedGuildEvent.ExecuteAsync(guild));
+
+                // Register EVENTS
+                _client.JoinedGuild += guild => ErrorHandler.ExecuteAsync(() => GuildEvent.Joined(guild));
+                _client.LeftGuild += guild => ErrorHandler.ExecuteAsync(() => GuildEvent.Left(guild));
 
                 // Try Login
                 await _client.LoginAsync(Discord.TokenType.Bot, _token);

@@ -79,7 +79,7 @@ namespace Terentus.Core.Commands.Parser
             }
 
             _rolls.Add($": [{string.Join(", ", results)}] = {sum}");
-            _sum = sum;
+            _sum += sum;
             return sum;
         }
 
@@ -87,14 +87,13 @@ namespace Terentus.Core.Commands.Parser
         {
             var totalText = total.ToString("G29", CultureInfo.InvariantCulture);
             var headerMessage = $"`{expression.Trim()}`";
-
             string? message;
-            long.TryParse(totalText, out long totalLong);
-            if (totalLong == _sum) message = string.Join("", new[] { headerMessage }.Concat(_rolls));
-            else                   message = string.Join("", new[] { headerMessage }.Concat(_rolls).Append($" (**{totalText}**)"));
+
+            if (_rolls.Count == 1 && total == _sum) message = string.Join("", new[] { headerMessage }.Concat(_rolls));
+            else message = string.Join("", new[] { headerMessage }.Concat(_rolls).Append($" (**{totalText}**)"));
 
             if (message.Length > MaxMessageLength)
-            return $"{message}";
+                return $"Summary: Expression({headerMessage}) Average({(decimal)_sum / _diceRolled}) Total: (**{totalText}**)";
             return message;
         }
     }
