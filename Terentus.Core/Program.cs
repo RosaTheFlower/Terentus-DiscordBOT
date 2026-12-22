@@ -7,8 +7,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using Microsoft.VisualBasic;
-using Superpower.Model;
+using Microsoft.Extensions.Logging;
 using System.Reflection;
 using Terentus.Core.Commands;
 using Terentus.Core.Events;
@@ -20,14 +19,17 @@ namespace Terentus.Core
 {
     internal class Program
     {
-        // Define a static readonly string to hold the source log name, which is the name of the Program class.
-        private readonly static string _sourceLog = typeof(Program).Name;
-
         static async Task Main(string[] args)
         {
-            BotLogger.Log(LogLevel.Information, "Bot Starting.", _sourceLog);
             Env.TraversePath().Load();
             var builder = Host.CreateApplicationBuilder(args);
+
+            // Logger
+            builder.Logging.AddSimpleConsole(options =>
+            {
+                options.TimestampFormat = "[yyyy-MM-dd HH:mm:ss] ";
+            });
+            // End Logger
 
             // SERVICES
             builder.Services.AddDbContextFactory<TerentusDbContext>(options =>
@@ -37,6 +39,8 @@ namespace Terentus.Core
             builder.Services.AddSingleton<ServerService>();
             builder.Services.AddSingleton<GuildEvent>();
             // END SERVICES
+
+            builder.Services.AddSingleton<ErrorHandler>();
 
             builder.Services.AddSingleton<InteractionService>(services =>
                 new InteractionService(
@@ -56,19 +60,19 @@ namespace Terentus.Core
         }
     }
 
-    public class DiscordBotService(DiscordSocketClient _client, InteractionService _interactions, CommandService _commands, IServiceProvider _services, IConfiguration _configuration, GuildEvent _guildEvent) : IHostedService
+    public class DiscordBotService(DiscordSocketClient _client, InteractionService _interactions, CommandService _commands, IServiceProvider _services, IConfiguration _configuration, GuildEvent _guildEvent, ILogger<DiscordBotService> _logger, ErrorHandler _errorHandler) : IHostedService
     {
-        private readonly static string _sourceLog = typeof(Program).Name;
         private static bool _replyBots = false;
         private static string _botPrefix = "!";
 
         public async Task StartAsync(CancellationToken cancellationToken)
         {
+            _logger.LogInformation("Bot Starting.");
             LoadEnv();
             var result = await StartBot();
             if (!result)
             {
-                BotLogger.Log(LogLevel.Error, "Bot failed to start.", _sourceLog);
+                _logger.LogError("Bot failed to start.");
                 throw new InvalidOperationException("Bot failed to start.");
             }
         }
@@ -77,7 +81,7 @@ namespace Terentus.Core
         {
             await _client.StopAsync();
             await _client.LogoutAsync();
-            BotLogger.Log(LogLevel.Information, "Bot logging out.", _sourceLog);
+            _logger.LogInformation("Bot logging out.");
         }
 
         internal async Task<bool> StartBot()
@@ -87,7 +91,7 @@ namespace Terentus.Core
                 var _token = Environment.GetEnvironmentVariable(_configuration["BotConfiguration:BotToken"]!);
                 if (string.IsNullOrWhiteSpace(_token))
                 {
-                    BotLogger.Log(LogLevel.Error, "Bot token is not configured.", _sourceLog);
+                    _logger.LogError("Bot token is not configured.");
                     return false;
                 }
 
@@ -97,14 +101,14 @@ namespace Terentus.Core
                 );
 
                 await _commands.AddModulesAsync(Assembly.GetExecutingAssembly(), _services);
-                _client.MessageReceived += message => ErrorHandler.ExecuteAsync(() => HandleMessageAsync(message));
+                _client.MessageReceived += message => _errorHandler.ExecuteAsync(() => HandleMessageAsync(message));
 
-                _client.Ready += () => ErrorHandler.ExecuteAsync(RegisterCommandsAsync);
-                _client.InteractionCreated += interaction => ErrorHandler.ExecuteAsync(() => HandleInteractionAsync(interaction));
+                _client.Ready += () => _errorHandler.ExecuteAsync(RegisterCommandsAsync);
+                _client.InteractionCreated += interaction => _errorHandler.ExecuteAsync(() => HandleInteractionAsync(interaction));
 
                 // Register EVENTS
-                _client.JoinedGuild += guild => ErrorHandler.ExecuteAsync(() => _guildEvent.Joined(guild));
-                _client.LeftGuild += guild => ErrorHandler.ExecuteAsync(() => _guildEvent.Left(guild));
+                _client.JoinedGuild += guild => _errorHandler.ExecuteAsync(() => _guildEvent.Joined(guild));
+                _client.LeftGuild += guild => _errorHandler.ExecuteAsync(() => _guildEvent.Left(guild));
 
                 // Try Login
                 await _client.LoginAsync(Discord.TokenType.Bot, _token);
@@ -114,7 +118,7 @@ namespace Terentus.Core
             }
             catch (Exception ex)
             {
-                BotLogger.Log(LogLevel.Error, $"An error occurred while starting the bot: {ex.Message}", _sourceLog);
+                _logger.LogError(ex, "An error occurred while starting the bot.");
                 return false;
             }
         }
@@ -122,7 +126,7 @@ namespace Terentus.Core
         // Register commands globally when the bot is ready
         private async Task RegisterCommandsAsync()
         {
-            BotLogger.Log(LogLevel.Information, "Bot is connected and ready.", _sourceLog);
+            _logger.LogInformation("Bot is connected and ready.");
             await _interactions.RegisterCommandsGloballyAsync();
         }
 
@@ -130,7 +134,7 @@ namespace Terentus.Core
         {
             var context = new SocketInteractionContext(_client, interaction);
             var result = await _interactions.ExecuteCommandAsync(context, _services);
-            if (!result.IsSuccess) BotLogger.Log(LogLevel.Error, result.ErrorReason, _sourceLog);
+            if (!result.IsSuccess) _logger.LogError("{ErrorReason}", result.ErrorReason);
         }
 
         private async Task HandleMessageAsync(SocketMessage message)
@@ -149,7 +153,7 @@ namespace Terentus.Core
 
             var context = new SocketCommandContext(_client, userMessage);
             var result = await _commands.ExecuteAsync(context, argPos, _services);
-            if (!result.IsSuccess) BotLogger.Log(LogLevel.Error, result.ErrorReason, _sourceLog);
+            if (!result.IsSuccess) _logger.LogError("{ErrorReason}", result.ErrorReason);
         }
 
 

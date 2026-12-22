@@ -1,8 +1,10 @@
-﻿namespace Terentus.Core.Handler
+﻿using Microsoft.Extensions.Logging;
+
+namespace Terentus.Core.Handler
 {
-    public class ErrorHandler
+    public class ErrorHandler(ILogger<ErrorHandler> _logger)
     {
-        public static async Task ExecuteAsync(Func<Task> action)
+        public async Task ExecuteAsync(Func<Task> action)
         {
             try
             {
@@ -10,7 +12,7 @@
             }
             catch (Exception ex)
             {
-                BotLogger.Log(LogLevel.Error, $"An error occurred: {ex.ToString()}", nameof(ErrorHandler));
+                _logger.LogError(ex, "An error occurred.");
             }
         }
     }
