@@ -22,7 +22,8 @@ namespace Terentus.Data.Services
                     ServerUsers = serverDTO.ServerUsers ?? 0,
                     ServerOwnerId = serverDTO.ServerOwnerId,
                     ServerRegisterTime = DateTime.UtcNow,
-                    ServerSwitch = true
+                    ServerSwitch = true,
+                    ServerId = serverDTO.ServerId
                 };
 
                 context.TbServers.Add(server);
