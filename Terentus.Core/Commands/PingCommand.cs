@@ -1,16 +1,11 @@
-﻿using Discord.Commands;
+using Discord.Commands;
 using Discord.Interactions;
-using Discord.WebSocket;
-using Microsoft.EntityFrameworkCore;
-using System;
-using System.Collections.Generic;
-using System.Text;
 
 namespace Terentus.Core.Commands
 {
     internal class PingCommand : CommandHelper
     {
-        internal static Task RespondAsync(object context)
+        internal static Task ExecuteAsync(object context)
         {
             var client = GetClient(context);
             return RespondAsync(context, $"Pong! {client.Latency}ms");
@@ -19,21 +14,21 @@ namespace Terentus.Core.Commands
 
     public class PingCommandSlash : InteractionModuleBase<SocketInteractionContext>
     {
-        [SlashCommand("ping", "Verifica a latência do bot.")]
-        public async Task SlashPingAsync()
+        [SlashCommand(PingTable.Name, PingTable.Description)]
+        public Task SlashPingAsync()
         {
-            await PingCommand.RespondAsync(Context);
+            return PingCommand.ExecuteAsync(Context);
         }
     }
 
     public class PingCommandPrefix : ModuleBase<SocketCommandContext>
     {
-        [Command("ping")]
-        [Alias("p")]
-        [Discord.Commands.Summary("Checks the bot's latency.")]
-        public async Task CommandPingAsync()
+        [Command(PingTable.Name)]
+        [Alias(PingTable.Alias)]
+        [Discord.Commands.Summary(PingTable.Description)]
+        public Task PrefixPingAsync()
         {
-            await PingCommand.RespondAsync(Context);
+            return PingCommand.ExecuteAsync(Context);
         }
     }
 }

@@ -5,6 +5,7 @@ using Discord.Commands;
 using DotNetEnv;
 using Microsoft.Extensions.Configuration;
 using System.Reflection;
+using Terentus.Core.Commands;
 using Terentus.Core.Events;
 using Terentus.Core.Handler;
 
@@ -41,11 +42,6 @@ namespace Terentus.Core
                 return;
             }
 
-            _client.Ready += () =>
-            {
-                BotLogger.Log(LogLevel.Information, "Bot is connected and ready.", _sourceLog);
-                return Task.CompletedTask;
-            };
             await Task.Delay(-1); // Keep the application running indefinitely
         }
 
@@ -78,7 +74,7 @@ namespace Terentus.Core
 
                 _client.Ready += () => ErrorHandler.ExecuteAsync(RegisterCommandsAsync);
                 _client.InteractionCreated += interaction => ErrorHandler.ExecuteAsync(() => HandleInteractionAsync(interaction));
-                _client.JoinedGuild += guild => ErrorHandler.ExecuteAsync(() => JoinedGuildEvent.ExecuteAsync(guild)) ;
+                _client.JoinedGuild += guild => ErrorHandler.ExecuteAsync(() => JoinedGuildEvent.ExecuteAsync(guild));
 
                 // Try Login
                 await _client.LoginAsync(Discord.TokenType.Bot, _token);
@@ -96,8 +92,10 @@ namespace Terentus.Core
         // Register commands globally when the bot is ready
         private static async Task RegisterCommandsAsync()
         {
+            BotLogger.Log(LogLevel.Information, "Bot is connected and ready.", _sourceLog);
             await _interactions.RegisterCommandsGloballyAsync();
         }
+
         private static async Task HandleInteractionAsync(SocketInteraction interaction)
         {
             var context = new SocketInteractionContext(_client, interaction);
@@ -112,7 +110,11 @@ namespace Terentus.Core
 
             int argPos = 0;
             if (!userMessage.HasStringPrefix(_botPrefix, ref argPos) &&
-                !userMessage.HasMentionPrefix(_client.CurrentUser, ref argPos)) return;
+                !userMessage.HasMentionPrefix(_client.CurrentUser, ref argPos))
+            {
+                await RollCommand.HandleMessageAsync(_client, userMessage);
+                return;
+            }
 
             var context = new SocketCommandContext(_client, userMessage);
             await _commands.ExecuteAsync(context, argPos, null);

@@ -1,9 +1,6 @@
 ﻿using Discord.Commands;
 using Discord.Interactions;
 using Discord.WebSocket;
-using System;
-using System.Collections.Generic;
-using System.Text;
 
 namespace Terentus.Core.Commands
 {
