@@ -5,12 +5,12 @@ using Terentus.Dto.Server;
 
 namespace Terentus.Data.Services
 {
-    public class ServerService
+    public class ServerService(IDbContextFactory<TerentusDbContext> factory)
     {
+
         public async Task AddGuildAsync(ServerJoin serverDTO)
         {
-            var factory = new TerentusDbContextFactory();
-            await using var context = factory.CreateDbContext([]);
+            await using var context = await factory.CreateDbContextAsync();
 
             if (string.IsNullOrEmpty(serverDTO.ServerName))
             {
@@ -41,8 +41,7 @@ namespace Terentus.Data.Services
 
         public async Task LeftGuild(ServerJoin serverDTO)
         {
-            var factory = new TerentusDbContextFactory();
-            await using var context = factory.CreateDbContext([]);
+            await using var context = await factory.CreateDbContextAsync();
 
             var alredyExist = await context.TbServers.FirstOrDefaultAsync(x => x.ServerId == serverDTO.ServerId);
             if (alredyExist is null) return;

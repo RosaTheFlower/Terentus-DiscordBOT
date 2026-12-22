@@ -1,13 +1,20 @@
-﻿using Discord.Interactions;
-using Discord.WebSocket;
-using Discord;
+﻿using Discord;
 using Discord.Commands;
+using Discord.Interactions;
+using Discord.WebSocket;
 using DotNetEnv;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.VisualBasic;
+using Superpower.Model;
 using System.Reflection;
 using Terentus.Core.Commands;
 using Terentus.Core.Events;
 using Terentus.Core.Handler;
+using Terentus.Data.Model;
+using Terentus.Data.Services;
 
 namespace Terentus.Core
 {
@@ -15,45 +22,65 @@ namespace Terentus.Core
     {
         // Define a static readonly string to hold the source log name, which is the name of the Program class.
         private readonly static string _sourceLog = typeof(Program).Name;
-        // Define a static readonly IConfiguration object to hold the configuration settings, which is built from the appsettings.json file.
-        private static readonly IConfiguration _configuration = new ConfigurationBuilder()
-            .SetBasePath(AppContext.BaseDirectory)
-            .AddJsonFile("appsettings.json")
-            .Build();
-        // Define a Discord SocketClient
-        private static DiscordSocketClient _client = new(new DiscordSocketConfig
-        {
-            GatewayIntents = GatewayIntents.AllUnprivileged | GatewayIntents.MessageContent
-        });
-        private static InteractionService _interactions = new(_client);
-        private static CommandService _commands = new();
-        private static bool _replyBots = false;
-        private static string _botPrefix = "!";
 
         static async Task Main(string[] args)
         {
             BotLogger.Log(LogLevel.Information, "Bot Starting.", _sourceLog);
-            LoadEnv();
+            Env.TraversePath().Load();
+            var builder = Host.CreateApplicationBuilder(args);
 
+            // SERVICES
+            builder.Services.AddDbContextFactory<TerentusDbContext>(options =>
+            options.UseSqlServer(
+                Environment.GetEnvironmentVariable("SSMS_CONNECTION_STRING")
+            ));
+            builder.Services.AddSingleton<ServerService>();
+            builder.Services.AddSingleton<GuildEvent>();
+            // END SERVICES
+
+            builder.Services.AddSingleton<InteractionService>(services =>
+                new InteractionService(
+                    services.GetRequiredService<DiscordSocketClient>()
+            ));
+
+            builder.Services.AddSingleton(new DiscordSocketClient(
+                new DiscordSocketConfig
+                {
+                    GatewayIntents = GatewayIntents.AllUnprivileged | GatewayIntents.MessageContent
+                }));
+
+            builder.Services.AddSingleton<CommandService>();
+            builder.Services.AddHostedService<DiscordBotService>();
+
+            await builder.Build().RunAsync();
+        }
+    }
+
+    public class DiscordBotService(DiscordSocketClient _client, InteractionService _interactions, CommandService _commands, IServiceProvider _services, IConfiguration _configuration, GuildEvent _guildEvent) : IHostedService
+    {
+        private readonly static string _sourceLog = typeof(Program).Name;
+        private static bool _replyBots = false;
+        private static string _botPrefix = "!";
+
+        public async Task StartAsync(CancellationToken cancellationToken)
+        {
+            LoadEnv();
             var result = await StartBot();
             if (!result)
             {
                 BotLogger.Log(LogLevel.Error, "Bot failed to start.", _sourceLog);
-                return;
+                throw new InvalidOperationException("Bot failed to start.");
             }
-
-            await Task.Delay(-1); // Keep the application running indefinitely
         }
 
-        private static void LoadEnv()
+        public async Task StopAsync(CancellationToken cancellationToken)
         {
-            Env.TraversePath().Load(); // Load environment variables from .env file
-            bool.TryParse(_configuration["BotConfiguration:ReplyOtherBots"], out _replyBots);
-            var prefix = _configuration["BotConfiguration:BotPrefix"];
-            _botPrefix = string.IsNullOrWhiteSpace(prefix) ? "!" : prefix;
+            await _client.StopAsync();
+            await _client.LogoutAsync();
+            BotLogger.Log(LogLevel.Information, "Bot logging out.", _sourceLog);
         }
 
-        internal static async Task<bool> StartBot()
+        internal async Task<bool> StartBot()
         {
             try
             {
@@ -66,18 +93,18 @@ namespace Terentus.Core
 
                 // Register the interaction modules from the current assembly
                 await _interactions.AddModulesAsync(
-                    Assembly.GetExecutingAssembly(), null
+                    Assembly.GetExecutingAssembly(), _services
                 );
 
-                await _commands.AddModulesAsync(Assembly.GetExecutingAssembly(), null);
+                await _commands.AddModulesAsync(Assembly.GetExecutingAssembly(), _services);
                 _client.MessageReceived += message => ErrorHandler.ExecuteAsync(() => HandleMessageAsync(message));
 
                 _client.Ready += () => ErrorHandler.ExecuteAsync(RegisterCommandsAsync);
                 _client.InteractionCreated += interaction => ErrorHandler.ExecuteAsync(() => HandleInteractionAsync(interaction));
 
                 // Register EVENTS
-                _client.JoinedGuild += guild => ErrorHandler.ExecuteAsync(() => GuildEvent.Joined(guild));
-                _client.LeftGuild += guild => ErrorHandler.ExecuteAsync(() => GuildEvent.Left(guild));
+                _client.JoinedGuild += guild => ErrorHandler.ExecuteAsync(() => _guildEvent.Joined(guild));
+                _client.LeftGuild += guild => ErrorHandler.ExecuteAsync(() => _guildEvent.Left(guild));
 
                 // Try Login
                 await _client.LoginAsync(Discord.TokenType.Bot, _token);
@@ -93,19 +120,20 @@ namespace Terentus.Core
         }
 
         // Register commands globally when the bot is ready
-        private static async Task RegisterCommandsAsync()
+        private async Task RegisterCommandsAsync()
         {
             BotLogger.Log(LogLevel.Information, "Bot is connected and ready.", _sourceLog);
             await _interactions.RegisterCommandsGloballyAsync();
         }
 
-        private static async Task HandleInteractionAsync(SocketInteraction interaction)
+        private async Task HandleInteractionAsync(SocketInteraction interaction)
         {
             var context = new SocketInteractionContext(_client, interaction);
-            await _interactions.ExecuteCommandAsync(context, null);
+            var result = await _interactions.ExecuteCommandAsync(context, _services);
+            if (!result.IsSuccess) BotLogger.Log(LogLevel.Error, result.ErrorReason, _sourceLog);
         }
 
-        private static async Task HandleMessageAsync(SocketMessage message)
+        private async Task HandleMessageAsync(SocketMessage message)
         {
             if (message is not SocketUserMessage userMessage) return;
             if (userMessage.Author.Id == _client.CurrentUser.Id) return;
@@ -120,7 +148,16 @@ namespace Terentus.Core
             }
 
             var context = new SocketCommandContext(_client, userMessage);
-            await _commands.ExecuteAsync(context, argPos, null);
+            var result = await _commands.ExecuteAsync(context, argPos, _services);
+            if (!result.IsSuccess) BotLogger.Log(LogLevel.Error, result.ErrorReason, _sourceLog);
+        }
+
+
+        public void LoadEnv()
+        {
+            bool.TryParse(_configuration["BotConfiguration:ReplyOtherBots"], out _replyBots);
+            var prefix = _configuration["BotConfiguration:BotPrefix"];
+            _botPrefix = string.IsNullOrWhiteSpace(prefix) ? "!" : prefix;
         }
     }
 }
